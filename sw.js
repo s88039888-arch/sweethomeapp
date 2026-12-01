@@ -1,3 +1,4 @@
+
 // SWEET HOME service worker v4
 // الشبكة أولاً عشان التحديثات توصل فوراً، ولو مفيش نت نرجع للنسخة المخزنة.
 // طلبات Firebase وGoogle (خارج موقعنا) بنسيبها تعدّي مباشرة.
@@ -40,4 +41,4 @@ self.addEventListener('fetch', (event) => {
         )
       )
   );
-});
+})
