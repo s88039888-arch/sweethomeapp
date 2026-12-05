@@ -688,20 +688,6 @@ function loadState(){
     const raw = localStorage.getItem(STORAGE_KEY);
     const base = structuredClone(DEFAULT_STATE);
     const st = raw ? Object.assign(base, JSON.parse(raw)) : base;
-    // Migrate old local cache entries that stored product photos as huge Base64 strings.
-    // The matching optimized files are included in this release.
-    if (Array.isArray(st.products)) {
-      st.products = st.products.map(product => {
-        if (product && typeof product.image === 'string' && product.image.startsWith('data:image/')) {
-          const safeId = String(product.id || 'product').replace(/\//g, '_');
-          product.image = `assets/products/${safeId}.jpg`;
-        }
-        return product;
-      });
-    }
-    if (st.settings && typeof st.settings.logo === 'string' && st.settings.logo.startsWith('data:image/')) {
-      st.settings.logo = 'assets/store-logo.jpg';
-    }
     st.orders = loadOrders();
     return st;
   }catch(e){ return structuredClone(DEFAULT_STATE); }
@@ -1730,48 +1716,33 @@ function renderAdminSettings(body){
   }, {passive:true});
 })();
 
-function renderStoreFromCurrentState(){
+async function loadSharedDataThenRender(){
+  const startTime = Date.now();
+  try{
+    const res = await fetch('data.json', {cache:'no-store'});
+    if(res.ok){
+      const remote = await res.json();
+      if(remote && remote.products){
+        const keepOrders = state.orders || [];
+        state = Object.assign(structuredClone(DEFAULT_STATE), remote);
+        state.orders = keepOrders;
+        delete state.adminPassword;
+        saveState();
+      }
+    }
+  }catch(e){ }
   applyTheme();
   renderCats();
   renderSortRow();
   renderWeddingBanner();
   renderProducts();
   renderCartBadge();
-}
-
-async function loadSharedDataThenRender(){
-  // Render the locally available shell/data immediately; never keep the customer
-  // behind the splash screen while the full catalog is downloading.
-  renderStoreFromCurrentState();
+  const elapsed = Date.now() - startTime;
+  const minSplashTime = 750;
   setTimeout(()=>{
     const splash = document.getElementById('splashScreen');
     if(splash) splash.classList.add('hide');
-  }, 300);
-
-  try{
-    const controller = new AbortController();
-    const timeout = setTimeout(()=>controller.abort(), 9000);
-    let res;
-    try {
-      res = await fetch('data.json', {cache:'no-cache', signal:controller.signal});
-    } finally {
-      clearTimeout(timeout);
-    }
-    if(res && res.ok){
-      const remote = await res.json();
-      if(remote && Array.isArray(remote.products)){
-        const keepOrders = state.orders || [];
-        state = Object.assign(structuredClone(DEFAULT_STATE), remote);
-        state.orders = keepOrders;
-        delete state.adminPassword;
-        saveState();
-        renderStoreFromCurrentState();
-      }
-    }
-  }catch(e){
-    // Keep the already-rendered local copy available when offline or on a slow link.
-    console.warn('تعذر تحديث بيانات المتجر من الشبكة؛ سيتم استخدام النسخة المحلية.', e);
-  }
+  }, Math.max(0, minSplashTime - elapsed));
 }
 loadSharedDataThenRender();
 
