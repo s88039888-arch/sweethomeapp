@@ -379,22 +379,7 @@
   .order-card{background:var(--bg);border-radius:10px;padding:10px;margin-bottom:8px;font-size:12.5px;border:1px solid rgba(213,151,48,.4);}
   .order-card .top-row{display:flex;justify-content:space-between;font-weight:800;margin-bottom:4px;}
 
-  /* ================= SPLASH ================= */
-  .splash{
-    position:fixed;inset:0;z-index:300;background:radial-gradient(circle at 50% 35%,#F7DE9C,#D59730 90%);
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
-    transition:opacity .5s ease, visibility .5s ease;
-  }
-  .splash.hide{opacity:0;visibility:hidden;pointer-events:none;}
-  .splash img{width:120px;height:120px;border-radius:28px;box-shadow:0 18px 30px rgba(74,42,20,.5);animation:splashPop .8s cubic-bezier(.34,1.56,.64,1);}
-  .splash-name{font-family:var(--font-display);font-size:32px;color:var(--brown-deep);animation:fadeUp .6s ease .15s both;}
-  .splash-dots{display:flex;gap:6px;animation:fadeUp .6s ease .3s both;}
-  .splash-dots span{width:8px;height:8px;border-radius:50%;background:var(--brown-deep);animation:dotPulse 1s ease-in-out infinite;}
-  .splash-dots span:nth-child(2){animation-delay:.15s;}
-  .splash-dots span:nth-child(3){animation-delay:.3s;}
-  @keyframes splashPop{0%{transform:scale(.4) rotate(-10deg);opacity:0;}70%{transform:scale(1.08) rotate(3deg);opacity:1;}100%{transform:none;}}
   @keyframes fadeUp{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:none;}}
-  @keyframes dotPulse{0%,80%,100%{opacity:.3;transform:scale(.8);}40%{opacity:1;transform:scale(1);}}
 
   .reveal{opacity:0;transform:translateY(18px);transition:opacity .5s ease, transform .5s ease;}
   .reveal.in{opacity:1;transform:none;}
@@ -470,12 +455,6 @@
 </style>
 </head>
 <body>
-
-<div class="splash" id="splashScreen">
-  <img id="splashLogo" src="logo.png" alt="Sweet Home">
-  <div class="splash-name" id="splashName">Sweet Home</div>
-  <div class="splash-dots"><span></span><span></span><span></span></div>
-</div>
 
 <header class="header">
   <div class="hdr-row1">
@@ -750,10 +729,6 @@ function applyTheme(){
   document.getElementById('headerTag').textContent = s.tagline;
   document.getElementById('heroName').textContent = s.storeName;
   document.getElementById('heroTag').textContent = s.tagline + ' ♡';
-  const splashLogo = document.getElementById('splashLogo');
-  const splashName = document.getElementById('splashName');
-  if(splashLogo) splashLogo.src = s.logo || 'logo.png';
-  if(splashName) splashName.textContent = s.storeName;
   document.title = s.storeName + ' | بيت الحلويات';
   const meta = document.querySelector('meta[name=theme-color]');
   if(meta) meta.setAttribute('content', '#4A2A14');
@@ -1753,9 +1728,13 @@ function renderAdminSettings(body){
 })();
 
 async function loadSharedDataThenRender(){
-  const startTime = Date.now();
+  const renderAll = ()=>{ applyTheme(); renderCats(); renderSortRow(); renderWeddingBanner(); renderProducts(); renderCartBadge(); };
+  // اعرض النسخة المحفوظة فوراً
+  let hasCache = false;
+  try{ hasCache = !!localStorage.getItem(STORAGE_KEY); }catch(e){}
+  if(hasCache) renderAll();
   try{
-    const res = await fetch('data.json', {cache:'no-store'});
+    const res = await fetch('data.json', {cache:'no-cache'});
     if(res.ok){
       const remote = await res.json();
       if(remote && remote.products){
@@ -1767,18 +1746,7 @@ async function loadSharedDataThenRender(){
       }
     }
   }catch(e){ }
-  applyTheme();
-  renderCats();
-  renderSortRow();
-  renderWeddingBanner();
-  renderProducts();
-  renderCartBadge();
-  const elapsed = Date.now() - startTime;
-  const minSplashTime = 750;
-  setTimeout(()=>{
-    const splash = document.getElementById('splashScreen');
-    if(splash) splash.classList.add('hide');
-  }, Math.max(0, minSplashTime - elapsed));
+  renderAll();
 }
 loadSharedDataThenRender();
 
