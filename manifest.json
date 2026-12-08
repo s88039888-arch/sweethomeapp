@@ -7,7 +7,7 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FBEFDA",
+    "background_color": "#D59730",
   "theme_color": "#B3122E",
   "dir": "rtl",
   "lang": "ar",
