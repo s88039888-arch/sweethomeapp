@@ -1,0 +1,8 @@
+# Firebase
+google-services.json
+GoogleService-Info.plist
+
+# Build
+/gradle/
+/build/
+/local.properties
