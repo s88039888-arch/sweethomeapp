@@ -1,0 +1,6 @@
+git init
+git add .
+git commit -m "Initial secure commit"
+git remote add origin https://github.com/username/sweethome_secure_app.git
+git branch -M main
+git push -u origin main
