@@ -191,6 +191,7 @@
   .card-price{color:var(--primary);font-weight:800;font-size:16px;}
   .card-old-price{color:#a89b8c;font-size:11px;text-decoration:line-through;margin-right:6px;font-weight:600;}
   .card-foot{display:flex;align-items:center;justify-content:space-between;margin-top:auto;gap:6px;padding-top:4px;}
+  .qty-sel{width:100%;min-width:0;margin:4px 0;padding:7px 8px;border:1.5px solid #D59730;border-radius:10px;background:#fff;color:#3b2417;font:700 12.5px Cairo,sans-serif;}
   .add-btn{
     width:100%;border:none;border-radius:11px;padding:8px;font-weight:800;font-size:12.5px;
     background:linear-gradient(180deg,#F7C866,var(--gold));color:var(--brown-deep);
@@ -750,6 +751,63 @@ function scrollToCats(){
   scrollToProducts();
 }
 
+/* ===== وحدات البيع: وزن أو علبة أو عدد ===== */
+const picked = {};   // الكمية التي اختارها الزبون لكل صنف
+function unitOf(p){
+  const d = (p.desc||'').replace(/\s+/g,''), n = p.name||'';
+  // معارض الشيكولاتة والبوكسات تُباع بالعلبة أو البوكس
+  if(/بوكس/.test(d) || /بوكس/.test(n) || /بوكس/.test(p.category||'')) return {one:'بوكس'};
+  if(/علب[هة]/.test(d) || /معرض/.test(n)) return {one:'علبة'};
+  if(/عبو[هة]/.test(d)) return {one:'عبوة'};
+  if(/قطع[هة]/.test(d)) return {one:'قطعة'};
+  if(/^(كب|كيس|باكو|قرص)$/.test(d)) return {one:d};
+  // الوزن مكتوب تحت الصنف: السعر الحالي هو سعر هذا الوزن
+  if(/^(4\/1|1\/4|ربع)(كيلو)?$/.test(d)) return {kg:0.25, step:0.25};
+  if(/^(2\/1|1\/2|نصف|نص)(كيلو)?$/.test(d)) return {kg:0.5, step:0.5};
+  if(/^1?كيلو$/.test(d)) return {kg:1, step:0.5};
+  return {one:''};
+}
+function weightText(kg){
+  const whole = Math.floor(kg), part = {0:'', 0.25:'ربع', 0.5:'نصف', 0.75:'ثلاثة أرباع'}[kg-whole];
+  if(!whole) return part+' كيلو';
+  const base = whole===1 ? 'كيلو' : whole+' كيلو';
+  return part ? base+' و'+part : base;
+}
+function qtyText(p, qty){
+  const u = unitOf(p);
+  if(u.kg) return weightText(qty*u.kg);
+  return u.one ? qty+' '+u.one : 'عدد '+qty;
+}
+function unitPriceText(p){
+  const u = unitOf(p);
+  return u.kg ? 'سعر '+weightText(u.kg)+': '+money(p.price) : (u.one ? 'سعر ال'+u.one+': ' : 'السعر: ')+money(p.price);
+}
+function qtySelect(p, qty, scope){
+  const u = unitOf(p), list = [];
+  if(u.kg){ for(let w=u.step; w<=10; w+=u.step) list.push(w/u.kg); }
+  else { for(let i=1; i<=20; i++) list.push(i); }
+  if(!list.includes(qty)) list.push(qty);
+  list.sort((a,b)=>a-b);
+  return `<select class="qty-sel" data-q="${p.id}" data-scope="${scope}" aria-label="تحديد الكمية">${list.map(q=>`<option value="${q}" ${q===qty?'selected':''}>${qtyText(p,q)} – ${money(p.price*q)}</option>`).join('')}${scope==='cart'?'<option value="0">حذف من السلة ✕</option>':''}</select>`;
+}
+// الافتراضي: وحدة السعر المعروضة (نصف كيلو، علبة، قطعة...)
+function pickedQty(id){ return picked[id] || 1; }
+function orderLine(p, qty){
+  return `• ${p.name}\n   الكمية: ${qtyText(p,qty)}\n   ${unitPriceText(p)}\n   الإجمالي: ${money(p.price*qty)}\n`;
+}
+document.addEventListener('change', e=>{
+  const sel = e.target.closest && e.target.closest('.qty-sel');
+  if(!sel) return;
+  const id = sel.dataset.q, qty = Number(sel.value), scope = sel.dataset.scope;
+  if(scope==='cart'){ setCartQty(id, qty); renderCartSheet(); return; }
+  picked[id] = qty;
+  document.querySelectorAll('.qty-sel[data-scope="pick"]').forEach(s=>{ if(s.dataset.q===id) s.value = String(qty); });
+  if(scope==='order'){
+    const item = (checkoutItems||[]).find(c=>c.id===id), p = state.products.find(p=>p.id===id);
+    if(item && p){ item.qty = qty; document.getElementById('orderTotal').textContent = money(p.price*qty); }
+  }
+});
+
 function getCartQty(id){ const it = cart.find(c=>c.id===id); return it? it.qty : 0; }
 function setCartQty(id, qty){
   const p = state.products.find(p=>p.id===id);
@@ -851,14 +909,9 @@ function cardHtml(p, opts){
         <div>
           <span class="card-price">${money(p.price)}</span>
         </div>
+        ${qtySelect(p, pickedQty(p.id), 'pick')}
         <div class="card-foot">
-          ${qty>0 ? `
-            <div class="stepper">
-              <button data-dec="${p.id}">−</button>
-              <span>${qty}</span>
-              <button data-inc="${p.id}">+</button>
-            </div>
-          ` : `<button class="add-btn" data-buy="${p.id}">اطلب الآن ←</button>`}
+          <button class="add-btn" data-buy="${p.id}">اطلب الآن ←</button>
         </div>
       </div>
     </div>`;
@@ -959,6 +1012,7 @@ function openProduct(id){
     ${imgHtml}
     <p style="font-size:13.5px;color:#6a5a4c;line-height:1.7;margin:12px 0;">${p.desc||''}</p>
     <div style="font-size:20px;font-weight:800;color:var(--primary);margin-bottom:10px;">${money(p.price)}</div>
+    <div class="field"><label>تحديد الكمية</label>${qtySelect(p, pickedQty(p.id), 'pick')}</div>
     <button class="primary-btn" id="buyFromDetail">اطلب المنتج الآن ←</button>
     <button class="secondary-btn" id="bookFromDetail">📍 احجز من فرع</button>
   `;
@@ -968,7 +1022,7 @@ function openProduct(id){
     document.getElementById('productOverlay').classList.remove('show');
     openBranchPicker({
       title: 'احجز «' + p.name + '»',
-      buildMsg: b => `السلام عليكم، حابب/ة أحجز من ${b.name}:\n🍰 ${p.name}\n💰 ${money(p.price)}`
+      buildMsg: b => `السلام عليكم، حابب/ة أحجز من ${b.name}:\n${orderLine(p, pickedQty(p.id))}`
     });
   };
   document.getElementById('buyFromDetail').onclick = ()=>{
@@ -981,7 +1035,7 @@ document.getElementById('productOverlay').addEventListener('click', e=>{
 });
 
 function renderCartBadge(){
-  const count = cart.reduce((s,c)=>s+c.qty,0);
+  const count = cart.reduce((s,c)=>{ const p = state.products.find(p=>p.id===c.id); return s + (p && unitOf(p).kg ? 1 : c.qty); },0);
   const total = cart.reduce((s,c)=>{
     const p = state.products.find(p=>p.id===c.id);
     return s + (p? p.price*c.qty : 0);
@@ -1002,7 +1056,7 @@ let checkoutItems = null; // null = checkout from the regular cart; array = buy-
 function buyProductNow(id){
   const product = state.products.find(p=>p.id===id);
   if(!product) return;
-  checkoutItems = [{id:product.id, qty:1}];
+  checkoutItems = [{id:product.id, qty:pickedQty(product.id)}];
   checkoutStep = 'form';
   renderCartSheet();
   document.getElementById('cartOverlay').classList.add('show');
@@ -1036,12 +1090,8 @@ function renderCartSheet(){
         <div class="cart-item-img">${imgHtml}</div>
         <div class="cart-item-info">
           <div class="name">${p.name}</div>
-          <div class="price">${money(p.price)} × ${c.qty} = ${money(p.price*c.qty)}</div>
-        </div>
-        <div class="cart-item-actions">
-          <div class="stepper">
-            <button data-dec="${p.id}">−</button><span>${c.qty}</span><button data-inc="${p.id}">+</button>
-          </div>
+          <div class="price">${qtyText(p,c.qty)} = ${money(p.price*c.qty)}</div>
+          ${qtySelect(p, c.qty, 'cart')}
         </div>
       </div>`;
     }).join('');
@@ -1065,6 +1115,7 @@ function renderCartSheet(){
     sheet.innerHTML = `
       <div class="sheet-head"><h2>بيانات الطلب</h2><button class="close-x" id="closeCartX">✕</button></div>
       <p class="branch-note">اطلب كزائر بكل سهولة؛ مش محتاج تعمل حساب أو تسجل بالإيميل. رقم الموبايل للتواصل بخصوص طلبك فقط.</p>
+      ${checkoutItems ? checkoutItems.map(c=>{ const p = state.products.find(p=>p.id===c.id); return `<div class="field"><label>${p.name} – تحديد الكمية</label>${qtySelect(p, c.qty, 'order')}<div class="pay-info">${unitPriceText(p)} — الإجمالي: <b id="orderTotal">${money(p.price*c.qty)}</b></div></div>`; }).join('') : ''}
       <div class="field"><label>الاسم</label><input type="text" id="custName" placeholder="اكتب اسمك" autocomplete="name"></div>
       <div class="field"><label>رقم الموبايل</label><input type="tel" id="custPhone" placeholder="01xxxxxxxxx" inputmode="numeric" maxlength="11" autocomplete="tel" required></div>
       <div class="field">
@@ -1159,9 +1210,10 @@ function renderCartSheet(){
       let msg = `مرحباً *${state.settings.storeName}* 🍰\nأريد تقديم طلب جديد:\n\n`;
       itemsForCheckout.forEach(c=>{
         const p = state.products.find(p=>p.id===c.id);
-        if(p) msg += `• ${p.name} × ${c.qty} = ${money(p.price*c.qty)}\n`;
+        if(p) msg += orderLine(p, c.qty);
       });
-      msg += `\n*الإجمالي: ${money(totalForCheckout)}*\n\n`;
+      const grandTotal = itemsForCheckout.reduce((sum,c)=>{ const p = state.products.find(p=>p.id===c.id); return sum + (p ? p.price*c.qty : 0); },0);
+      msg += `\n*إجمالي الطلب: ${money(grandTotal)}*\n\n`;
       msg += `👤 الاسم: ${name}\n📱 الموبايل: ${phone}\n`;
       msg += `🏠 طريقة الاستلام: ${deliveryLabel}\n`;
       if(address) msg += `📍 العنوان: ${address}\n`;
@@ -1169,7 +1221,7 @@ function renderCartSheet(){
       msg += `💳 الدفع: ${payLabel}\n`;
       if(notes) msg += `📝 ملاحظات: ${notes}\n`;
 
-      const order = { id: uid('ord_'), date: new Date().toISOString(), name, phone, deliveryType, address, branch: branch?branch.name:'', pay: payLabel, notes, items: itemsForCheckout.map(c=>({...c, name: state.products.find(p=>p.id===c.id)?.name})), total: totalForCheckout };
+      const order = { id: uid('ord_'), date: new Date().toISOString(), name, phone, deliveryType, address, branch: branch?branch.name:'', pay: payLabel, notes, items: itemsForCheckout.map(c=>{ const p = state.products.find(p=>p.id===c.id); return {...c, name: p?.name, label: p ? qtyText(p,c.qty) : String(c.qty)}; }), total: grandTotal };
       const waNumber = normalizeEgyptPhone(branch ? branch.phone : state.payment.vodafoneCash);
       const waUrl = `https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`;
       const w = window.open(waUrl, '_blank');
@@ -1542,7 +1594,7 @@ function renderAdminOrders(body){
     <div class="order-card">
       <div class="top-row"><span>${o.name} — ${o.phone}</span><span>${money(o.total)}</span></div>
       <div>${new Date(o.date).toLocaleString('ar-EG')}</div>
-      <div>${o.items.map(i=>i.name+' ×'+i.qty).join('، ')}</div>
+      <div>${o.items.map(i=>i.name+' ('+(i.label||i.qty)+')').join('، ')}</div>
       <div>الفرع: ${o.branch} | الدفع: ${o.pay}</div>
       ${o.address?`<div>📍 العنوان: ${o.address}</div>`:''}
       ${o.notes?`<div>📝 ${o.notes}</div>`:''}
