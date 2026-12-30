@@ -1342,6 +1342,41 @@ function readImageResized(file, maxW=640, quality=0.78){
   });
 }
 
+/* ===== النشر: الصور الجديدة تُحفظ كملفات منفصلة حتى يبقى data.json صغيراً وسريعاً ===== */
+async function publishFiles(){
+  const copy = structuredClone(state); copy.orders = []; delete copy.adminPassword;
+  const files = new Map();
+  async function split(v){
+    if(typeof v!=='string' || !v.startsWith('data:image/')) return v;
+    const bytes = Uint8Array.from(atob(v.split(',')[1]), c=>c.charCodeAt(0));
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-1', bytes))].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,10);
+    const ext = v.slice(11, v.indexOf(';')).replace('jpeg','jpg').replace('svg+xml','svg');
+    const name = 'p-'+hash+'.'+ext; files.set(name, bytes); return name;
+  }
+  for(const p of copy.products) p.image = await split(p.image);
+  copy.settings.logo = await split(copy.settings.logo);
+  for(const k of Object.keys(copy.categoryImages||{})) copy.categoryImages[k] = await split(copy.categoryImages[k]);
+  const json = JSON.stringify(copy);
+  if(!files.size){ download(new Blob([json],{type:'application/json'}), 'data.json'); toast('نزّل data.json وارفعه على GitHub'); return; }
+  files.set('data.json', new TextEncoder().encode(json));
+  download(makeZip(files), 'sweethome-update.zip');
+  alert('تم تنزيل sweethome-update.zip\n\nفك الضغط عنه وارفع كل الملفات التي بداخله على GitHub (وليس data.json وحده).');
+}
+function download(blob, name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); }
+function makeZip(files){
+  const crc = b=>{ let c=~0; for(const x of b){ c^=x; for(let i=0;i<8;i++) c=(c>>>1)^(0xEDB88320&-(c&1)); } return ~c>>>0; };
+  const head = (size, fields)=>{ const v=new DataView(new ArrayBuffer(size)); let o=0; for(const [n,len] of fields){ len===4?v.setUint32(o,n,true):v.setUint16(o,n,true); o+=len; } return new Uint8Array(v.buffer); };
+  const local=[], central=[]; let offset=0, csize=0;
+  for(const [name, data] of files){
+    const n=new TextEncoder().encode(name), c=crc(data), len=data.length;
+    const h=head(30,[[0x04034b50,4],[20,2],[0,2],[0,2],[0,2],[33,2],[c,4],[len,4],[len,4],[n.length,2],[0,2]]);
+    const e=head(46,[[0x02014b50,4],[20,2],[20,2],[0,2],[0,2],[0,2],[33,2],[c,4],[len,4],[len,4],[n.length,2],[0,2],[0,2],[0,2],[0,2],[0,4],[offset,4]]);
+    local.push(h,n,data); central.push(e,n); offset+=30+n.length+len; csize+=46+n.length;
+  }
+  const end=head(22,[[0x06054b50,4],[0,2],[0,2],[files.size,2],[files.size,2],[csize,4],[offset,4],[0,2]]);
+  return new Blob([...local,...central,end],{type:'application/zip'});
+}
+
 function bindProductForm(prefix, onSave, existing){
   let tempImage = existing? existing.image : '';
   const imgInput = document.getElementById(prefix+'pf_img');
@@ -1622,13 +1657,8 @@ function renderAdminSettings(body){
     const v = document.getElementById('newCatInput').value.trim();
     if(v && !state.categories.includes(v)){ state.categories.push(v); saveState(); renderAdmin(); renderCats(); toast('تمت إضافة القسم'); }
   };
-  document.getElementById('publishData').onclick = ()=>{
-    const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'data.json';
-    a.click();
-    toast('نزّل data.json وارفعه على GitHub عشان التحديثات تظهر للكل');
+  document.getElementById('publishData').onclick = async ()=>{
+    try{ await publishFiles(); }catch(e){ console.error(e); toast('تعذر تجهيز ملف التحديث'); }
   };
   document.getElementById('exportData').onclick = ()=>{
     const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
